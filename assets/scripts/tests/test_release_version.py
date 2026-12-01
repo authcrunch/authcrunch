@@ -26,13 +26,30 @@ class ReleaseVersionTests(unittest.TestCase):
         (self.repo / SCRIPT).parent.mkdir(parents=True)
         shutil.copyfile(ROOT / SCRIPT, self.repo / SCRIPT)
         shutil.copyfile(ROOT / "Makefile", self.repo / "Makefile")
+        shutil.copyfile(ROOT / "assets/scripts/plugin_versions.py",
+                        self.repo / "assets/scripts/plugin_versions.py")
+        self.plugin_pins = {
+            "github.com/greenpau/caddy-security": "v1.4.1",
+            "github.com/greenpau/caddy-security-aws-dyndb": "v1.2.0",
+            "github.com/greenpau/caddy-security-consul": "v1.1.0",
+            "github.com/greenpau/caddy-security-sqlite": "v1.1.0",
+            "github.com/greenpau/caddy-security-secrets-aws-secrets-manager": "v1.0.1",
+            "github.com/greenpau/caddy-trace": "v1.1.13",
+            "github.com/pteich/caddy-tlsconsul": "v1.4.0",
+        }
+        requirements = "".join(f"\t{module} {version}\n"
+                               for module, version in self.plugin_pins.items())
         self.write("go.mod", "module example.com/authcrunch\n\nrequire (\n"
-                   "\tgithub.com/caddyserver/caddy/v2 v2.11.7\n"
-                   "\tgithub.com/greenpau/caddy-security v1.4.1\n)\n")
+                   "\tgithub.com/caddyserver/caddy/v2 v2.11.7\n" + requirements + ")\n")
         self.write("VERSION", "1.0.47\n")
+        continuation = " " + chr(92) + "\n"
+        plugins = "".join(f"    --with {module}@{version}" + continuation
+                          for module, version in self.plugin_pins.items())
+        plugins += ("    --with github.com/greenpau/caddy-security/plugins/"
+                    "claims-enrichment-static@v1.4.1" + continuation)
         self.write("Dockerfile", "FROM caddy:2.11.7-builder AS builder\n"
-                   "RUN xcaddy build \\\n"
-                   "    --with github.com/greenpau/caddy-security@v1.4.1\n"
+                   "RUN xcaddy build v2.11.7" + continuation + plugins
+                   + "    --with github.com/caddy-dns/cloudflare@v0.2.3\n"
                    "FROM caddy:2.11.7\n"
                    "LABEL org.opencontainers.image.version=1.3.11\n")
 
@@ -136,23 +153,7 @@ class ReleaseVersionTests(unittest.TestCase):
         self.script("check", "v1.5.0-rc.1")
         self.assertEqual(self.read("VERSION"), "1.5.0-rc.1\n")
 
-    def test_sync_versions_updates_release_metadata(self):
-        go_mod = self.read("go.mod").replace("v1.4.1", "v1.4.2-rc.1")
-        self.write("go.mod", go_mod.replace(
-            "\n)\n", "\n\tgithub.com/pteich/caddy-tlsconsul v1.4.0\n)\n"))
-        plugins = (
-            "github.com/greenpau/caddy-security/plugins/claims-enrichment-static",
-            "github.com/greenpau/caddy-security/plugins/session-and-refresh-storage-sqlite",
-        )
-        dockerfile = self.read("Dockerfile").replace("v1.4.1", "v1.4.2-rc.1")
-        dockerfile = dockerfile.replace(
-            "    --with github.com/greenpau/caddy-security@v1.4.2-rc.1\n",
-            "    --with github.com/greenpau/caddy-security@v1.4.2-rc.1 \\\n"
-            + "".join(f"    --with {plugin}@v1.4.2-rc.1 \\\n" for plugin in plugins)
-            + "    --with github.com/greenpau/caddy-security-secrets-aws-secrets-manager@v1.0.1 \\\n"
-            + "    --with github.com/pteich/caddy-tlsconsul@v1.4.0\n",
-        )
-        self.write("Dockerfile", dockerfile)
+    def stub_release_tags(self):
         self.init_git()
         bin_dir = self.base / "bin"
         bin_dir.mkdir()
@@ -160,33 +161,65 @@ class ReleaseVersionTests(unittest.TestCase):
         real_git = shlex.quote(shutil.which("git"))
         git.write_text(
             '#!/bin/sh\n'
-            'if [ "$1" = "-c" ] && [ "$3" = "ls-remote" ]; then\n'
-            '  case "$8" in\n'
+            'if [ "$1" = "ls-remote" ]; then\n'
+            '  case "$5" in\n'
             '    */caddy-security) version=v1.4.2 ;;\n'
+            '    */caddy-security-aws-dyndb) version=v1.2.1 ;;\n'
+            '    */caddy-security-consul) test -z "$FAIL_CONSUL_SYNC" || exit 1; version=v1.1.2 ;;\n'
+            '    */caddy-security-sqlite) version=v1.1.3 ;;\n'
             '    */caddy-trace) version=v1.1.13 ;;\n'
             '    */caddy-tlsconsul) version=v1.5.0 ;;\n'
             '    */caddy-security-secrets-aws-secrets-manager) version=v1.0.1 ;;\n'
-            '    */caddy) version=v2.11.8 ;;\n'
+            '    */cloudflare) version=v0.2.4 ;;\n'
+            '    */caddy) version=v2.11.9 ;;\n'
             '    *) exit 1 ;;\n'
             '  esac\n'
-            '  printf "0123456789\\trefs/tags/%s\\n" "$version"\n'
+            '  printf "0123456789\\trefs/tags/%s\\n" "v2.99.0-rc.1" "$version"\n'
             '  exit 0\n'
             'fi\n'
             f'exec {real_git} "$@"\n')
         git.chmod(0o755)
         self.env["PATH"] = str(bin_dir) + os.pathsep + self.env["PATH"]
+
+    def test_sync_versions_updates_release_metadata(self):
+        self.stub_release_tags()
         self.run_cmd("make", "sync-versions")
         self.run_cmd("make", "check-release-version", "RELEASE_TAG=v1.4.2")
         self.assertEqual(self.read("VERSION"), "1.4.2\n")
-        self.assertIn("FROM caddy:2.11.8-builder", self.read("Dockerfile"))
-        for plugin in plugins:
-            self.assertIn(f"--with {plugin}@v1.4.2 \\\n", self.read("Dockerfile"))
-        self.assertNotIn("v1.4.2-rc.1", self.read("Dockerfile"))
-        self.assertIn("--with github.com/greenpau/caddy-security-secrets-aws-secrets-manager@v1.0.1 \\\n",
-                      self.read("Dockerfile"))
-        self.assertIn("github.com/pteich/caddy-tlsconsul v1.5.0\n", self.read("go.mod"))
-        self.assertIn("--with github.com/pteich/caddy-tlsconsul@v1.5.0\n",
-                      self.read("Dockerfile"))
+        dockerfile = self.read("Dockerfile")
+        for entry in ("FROM caddy:2.11.9-builder", "FROM caddy:2.11.9\n",
+                      "RUN xcaddy build v2.11.9"):
+            self.assertIn(entry, dockerfile)
+        for project, version in (
+            ("greenpau/caddy-security", "v1.4.2"),
+            ("greenpau/caddy-security-aws-dyndb", "v1.2.1"),
+            ("greenpau/caddy-security-consul", "v1.1.2"),
+            ("greenpau/caddy-security-sqlite", "v1.1.3"),
+            ("pteich/caddy-tlsconsul", "v1.5.0"),
+        ):
+            self.assertIn(f"github.com/{project} {version}\n", self.read("go.mod"))
+            self.assertIn(f"--with github.com/{project}@{version}", dockerfile)
+        self.assertIn("--with github.com/caddy-dns/cloudflare@v0.2.4", dockerfile)
+        self.assertIn("--with github.com/greenpau/caddy-security/plugins/"
+                      "claims-enrichment-static@v1.4.2", dockerfile)
+        self.run_cmd("make", "sync-versions")
+        self.assertEqual(self.read("Dockerfile"), dockerfile)
+
+    def test_sync_versions_does_not_write_if_companion_lookup_fails(self):
+        self.stub_release_tags()
+        self.env["FAIL_CONSUL_SYNC"] = "1"
+        files = ("go.mod", "Dockerfile", "VERSION")
+        before = {name: self.read(name) for name in files}
+        self.assertIn("caddy-security-consul", self.run_cmd("make", "sync-versions", success=False))
+        self.assertEqual({name: self.read(name) for name in files}, before)
+
+    def test_release_check_rejects_mismatched_companion_pin(self):
+        self.script("sync")
+        dockerfile = self.read("Dockerfile").replace(
+            "caddy-security-sqlite@v1.1.0", "caddy-security-sqlite@v1.1.1")
+        self.write("Dockerfile", dockerfile)
+        self.assertIn("pins must match go.mod",
+                      self.run_cmd("make", "check-release-version", success=False))
 
     def test_release_tags_synced_commit_without_changing_version(self):
         self.init_release(synced=True)

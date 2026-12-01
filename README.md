@@ -14,6 +14,12 @@ Run `make sync` to update dependency versions, verify modules, and rebuild. The
 target also stages `Dockerfile`, `Makefile`, `VERSION`, `go.mod`, and `go.sum` and
 prints a suggested commit command.
 
+The native and Docker builds include the DynamoDB, Consul, and SQLite Caddy
+Security bundles. `make sync-versions` selects stable tags for each bundle
+and updates its Go requirement and Docker `--with` pin. It also aligns the
+Caddy module, Docker images, and explicit xcaddy version. The release check
+rejects a mismatch between these build inputs.
+
 Module synchronization uses `https://proxy.golang.org,direct`, even if your local
 Go configuration sets `GOPROXY=direct`. This retrieves the published module
 contents when an upstream tag has moved, while preserving Go's checksum

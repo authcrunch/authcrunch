@@ -71,3 +71,24 @@ jobs:
         run: make
       - name: Check generated changes
         run: git diff --exit-code -- Caddyfile go.mod go.sum
+  container:
+    name: Build and test container
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build image
+        run: docker build --pull --tag authcrunch:ci .
+      - name: Verify bundled Caddy and plugins
+        run: |
+          caddy_version="$(awk '$1 == "github.com/caddyserver/caddy/v2" { print $2 }' go.mod)"
+          docker run --rm --entrypoint caddy authcrunch:ci version | grep -F "${caddy_version} "
+          docker run --rm --entrypoint caddy authcrunch:ci list-modules > "$RUNNER_TEMP/authcrunch-modules.txt"
+          for module in security.documents_stores.dynamodb security.documents_stores.sqlite \
+            security.identity_stores.consul caddy.storage.consul dns.providers.cloudflare; do
+            grep -Fx "$module" "$RUNNER_TEMP/authcrunch-modules.txt"
+          done
+          docker run --rm --entrypoint authdbctl authcrunch:ci --version

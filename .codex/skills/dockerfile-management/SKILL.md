@@ -25,19 +25,12 @@ The Dockerfile has two stages:
 Keep the builder and runtime Caddy image versions aligned unless the user
 explicitly asks for a split-version test.
 
-The builder stage runs `xcaddy build` with these plugins:
-
-```text
-github.com/greenpau/caddy-security
-github.com/greenpau/caddy-security-secrets-aws-secrets-manager
-github.com/greenpau/caddy-trace
-github.com/caddy-dns/cloudflare
-```
-
-The first three are pinned in the Dockerfile and are also represented in the Go
-module or runtime wiring. The Cloudflare DNS module is currently Docker-only.
-When adding or removing Caddy modules, check whether `main.go`, `go.mod`, and
-the Dockerfile should stay aligned.
+The builder stage passes the Caddy version explicitly to xcaddy. It imports
+Caddy Security, its three in-tree plugins, the root DynamoDB, Consul and SQLite
+bundles, AWS Secrets Manager, tracing, Consul TLS storage and Cloudflare DNS.
+Use the root `--with module@version` entry for each backend bundle to register
+all its adapters. The Consul security bundle and `caddy.storage.consul` are
+provided by separate modules. Cloudflare DNS is Docker-only.
 
 The builder stage also installs:
 
@@ -58,13 +51,10 @@ make sync-mod
 make build
 ```
 
-`make sync-versions` queries remote tags and rewrites Dockerfile pins for:
-
-```text
-github.com/greenpau/caddy-security
-github.com/greenpau/caddy-security-secrets-aws-secrets-manager
-github.com/greenpau/caddy-trace
-```
+`make sync-versions` reads stable release tags and aligns the Docker pins
+with the native Go module. It keeps both image bases and the xcaddy argument at
+the selected Caddy version. The Docker release check requires the DynamoDB,
+Consul and SQLite pins to match their direct Go requirements.
 
 It also writes `VERSION` and `org.opencontainers.image.version` from the selected
 `github.com/greenpau/caddy-security` pin in `go.mod`, without its leading `v`.

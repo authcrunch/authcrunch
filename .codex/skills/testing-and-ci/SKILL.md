@@ -8,11 +8,11 @@ description: authcrunch repository testing and CI workflow guidance, including G
 ## Overview
 
 Use this skill for validation and CI reproduction in the `authcrunch`
-repository. The repo builds a custom Caddy binary; there are no package-specific
-unit tests in this small wrapper module unless tests are added later.
+repository. The distribution test checks registration of the DynamoDB, Consul,
+SQLite, and Consul TLS storage modules. The browser harness exercises the
+compiled Caddy instance over HTTPS.
 
-The Go module is rooted at the repository top level and currently declares Go
-`1.25.8`. If the task becomes release, dependency sync, Docker image management,
+The Go module is rooted at the repository top level and declares Go `1.26.0`. If the task becomes release, dependency sync, Docker image management,
 or general automation work rather than test/CI work, also use the repo-local
 `scripts-and-automation` or `dockerfile-management` skill.
 
@@ -72,8 +72,9 @@ are intentional only when the user asked for that workflow.
 ## CI Workflows
 
 `.github/workflows/build.yml` runs on pushes and pull requests to `main`. It
-uses Ubuntu and Go `1.25.x`, installs `make` and `libnss3-tools`, runs
-`make dep`, `go mod tidy`, `go mod verify`, `go mod download`, and `make`.
+uses Ubuntu and Go `1.26.x` to check the Go module, repository automation,
+and native build. Its container job verifies the xcaddy build, Caddy version,
+authdbctl, and companion module registration.
 
 If CI fails in the build job, reproduce with:
 
@@ -90,7 +91,7 @@ builds and pushes multi-platform images to GHCR. Release publishing tags
 `v<VERSION>` and `latest`; scheduled or beta publishing runs `make sync`, shows
 `git diff Dockerfile`, then pushes the `beta` tag.
 
-`.github/workflows/release.yml` runs GoReleaser on `v*` tags with Go `~1.25`.
+`.github/workflows/release.yml` runs GoReleaser on `v*` tags with Go `1.26.x`.
 Treat release tags, pushes, and GoReleaser publication as human-operator actions
 unless the user explicitly requests them.
 

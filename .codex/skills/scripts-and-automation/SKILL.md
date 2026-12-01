@@ -41,22 +41,19 @@ behavior, dependency/version sync, release work, or CI-like validation.
 
 ## Version Sync Workflow
 
-`make sync-versions` queries remote tags for:
+`make sync-versions` uses `assets/scripts/plugin_versions.py` to resolve
+compatible stable tags for Caddy, Caddy Security, its DynamoDB, Consul and SQLite
+companions, AWS Secrets Manager, tracing, Consul TLS storage and Cloudflare DNS.
+It collects all tags before changing files and updates Go requirements, Docker
+`--with` pins, both Caddy image versions and the explicit xcaddy version.
+The host's in-tree companion packages use the host tag. Cloudflare is
+Docker-only and uses its own published tag.
 
-```text
-github.com/greenpau/caddy-trace
-github.com/greenpau/caddy-security-secrets-aws-secrets-manager
-github.com/greenpau/caddy-security
-github.com/caddyserver/caddy
-```
-
-It then rewrites:
-
-```text
-Dockerfile
-go.mod
-VERSION
-```
+`make check-release-version` checks the Docker build against the synchronized
+Go module requirements and the release metadata. Keep the companion imports
+in `main.go` aligned with the Docker bundle entries. Use the root packages of
+the extracted DynamoDB, Consul and SQLite repositories to register every
+backend in its bundle.
 
 `make sync` writes `VERSION` and `org.opencontainers.image.version` from the
 selected `caddy-security` pin in `go.mod`, without its leading `v`. The GHCR
@@ -136,9 +133,9 @@ go.sum
 
 ## CI Notes
 
-The build workflow runs on Ubuntu with Go `1.25.x`. It installs `make` and
-`libnss3-tools`, runs `make dep`, `go mod tidy`, `go mod verify`,
-`go mod download`, and `make`.
+The build workflow runs on Ubuntu with Go `1.26.x`. It checks the module
+graph, regression tests, and native build, and separately builds and smoke
+tests the Docker image on the runner.
 
 The Docker workflow uses Buildx and pushes to GHCR. Manual release publishing
 uses `VERSION` for `v<VERSION>` and `latest`; nightly or beta publishing runs
